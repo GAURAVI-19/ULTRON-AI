@@ -1,7 +1,7 @@
 "use client";
 
 import type { ComponentType, SVGProps } from "react";
-import type { NavSection } from "@/lib/ultron/types";
+import type { GeminiConnectionStatus, NavSection } from "@/lib/ultron/types";
 import {
   IconChat,
   IconClose,
@@ -18,6 +18,7 @@ interface SidebarProps {
   onSelectSection: (section: NavSection) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  geminiStatus: GeminiConnectionStatus;
   connectedServicesCount: number;
   totalServicesCount: number;
 }
@@ -31,7 +32,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", hint: "Command Overview", icon: IconDashboard },
-  { id: "chat", label: "AI Chat", hint: "Local Demo Core", icon: IconChat },
+  { id: "chat", label: "AI Chat", hint: "Gemini /api/chat", icon: IconChat },
   { id: "voice", label: "Voice Assistant", hint: "Browser Audio", icon: IconMic },
   { id: "memory", label: "Memory", hint: "Session Context", icon: IconMemory },
   { id: "integrations", label: "Integrations", hint: "Adapter Slots", icon: IconIntegrations },
@@ -43,6 +44,7 @@ export function Sidebar({
   onSelectSection,
   mobileOpen,
   onCloseMobile,
+  geminiStatus,
   connectedServicesCount,
   totalServicesCount,
 }: SidebarProps) {
@@ -143,16 +145,24 @@ export function Sidebar({
           <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#94A3B8]">
             Runtime Mode
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-400/10 px-2.5 py-0.5 font-mono text-[10px] text-cyan-300">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] ${
+              geminiStatus === "connected"
+                ? "border-cyan-400/30 bg-cyan-400/15 text-cyan-200"
+                : "border-violet-400/25 bg-violet-500/10 text-violet-200"
+            }`}
+          >
             <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-            LOCAL DEMO
+            {geminiStatus === "connected" ? "GEMINI LIVE" : "STANDBY"}
           </span>
         </div>
         <p className="mt-2.5 text-xs leading-relaxed text-[#F1F5F9]/90">
           External APIs: {connectedServicesCount}/{totalServicesCount} connected.
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-[#94A3B8]">
-          Staged for Gemini, ElevenLabs, Calendar &amp; YouTube.
+          {geminiStatus === "connected"
+            ? "Gemini verified; ElevenLabs, Calendar & YouTube pending."
+            : "Staged for Gemini, ElevenLabs, Calendar & YouTube."}
         </p>
       </div>
     </div>

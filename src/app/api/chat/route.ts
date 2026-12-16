@@ -1,7 +1,7 @@
 import { GoogleGenAI, type Content } from "@google/genai";
 import { NextResponse } from "next/server";
 
-const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 const MAX_MESSAGE_LENGTH = 8000;
 const MAX_HISTORY_ITEMS = 20;
 const MAX_MEMORY_ITEMS = 12;

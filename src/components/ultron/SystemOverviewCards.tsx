@@ -1,9 +1,10 @@
 "use client";
 
-import type { VoiceStatus } from "@/lib/ultron/types";
+import type { GeminiConnectionStatus, VoiceStatus } from "@/lib/ultron/types";
 import { IconIntegrations, IconMemory, IconMic, UltronMark } from "./icons";
 
 interface SystemOverviewCardsProps {
+  geminiStatus: GeminiConnectionStatus;
   voiceStatus: VoiceStatus;
   isMuted: boolean;
   memoryCount: number;
@@ -40,6 +41,7 @@ const VOICE_BADGE_MAP: Record<VoiceStatus, { label: string; tone: string }> = {
 };
 
 export function SystemOverviewCards({
+  geminiStatus,
   voiceStatus,
   isMuted,
   memoryCount,
@@ -60,17 +62,39 @@ export function SystemOverviewCards({
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-violet-400/30 bg-violet-500/15 text-cyan-300">
             <UltronMark className="h-4.5 w-4.5" />
           </div>
-          <span className="rounded-full border border-violet-400/30 bg-violet-500/15 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-violet-200">
-            Local Demo
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+              geminiStatus === "connected"
+                ? "border-cyan-400/35 bg-cyan-400/15 text-cyan-200"
+                : geminiStatus === "error"
+                  ? "border-amber-400/35 bg-amber-400/10 text-amber-200"
+                  : "border-violet-400/30 bg-violet-500/15 text-violet-200"
+            }`}
+          >
+            {geminiStatus === "connected"
+              ? "Gemini Live"
+              : geminiStatus === "error"
+                ? "API Error"
+                : "Unverified"}
           </span>
         </div>
         <h3 className="mt-3 text-xs font-medium uppercase tracking-wider text-[#94A3B8]">
           AI Status
         </h3>
-        <p className="mt-0.5 text-base font-semibold text-[#F1F5F9] sm:text-lg">Simulated Core</p>
+        <p className="mt-0.5 text-base font-semibold text-[#F1F5F9] sm:text-lg">
+          {geminiStatus === "connected"
+            ? "Gemini Active"
+            : geminiStatus === "error"
+              ? "Check Server API"
+              : "Gemini Staged"}
+        </p>
         {!compactMetrics && (
           <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-            Gemini adapter staged • No live LLM connected
+            {geminiStatus === "connected"
+              ? "Verified via server /api/chat route"
+              : geminiStatus === "error"
+                ? "Last /api/chat request failed"
+                : "Awaiting first /api/chat verification"}
           </p>
         )}
       </article>
@@ -129,8 +153,14 @@ export function SystemOverviewCards({
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-400/20 bg-[#111A2E]/90 text-cyan-300">
             <IconIntegrations className="h-4 w-4" />
           </div>
-          <span className="rounded-full border border-slate-500/30 bg-[#111A2E]/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
-            Not Connected
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+              connectedServicesCount > 0
+                ? "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
+                : "border-slate-500/30 bg-[#111A2E]/90 text-[#94A3B8]"
+            }`}
+          >
+            {connectedServicesCount > 0 ? "Partial" : "Not Verified"}
           </span>
         </div>
         <h3 className="mt-3 text-xs font-medium uppercase tracking-wider text-[#94A3B8]">

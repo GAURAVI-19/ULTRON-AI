@@ -15,12 +15,12 @@ export const INTEGRATION_REGISTRY: IntegrationDescriptor[] = [
     id: "gemini",
     name: "Google Gemini",
     category: "Intelligence",
-    status: "not_connected",
-    statusLabel: "Not Connected",
+    status: "unverified",
+    statusLabel: "Ready (Unverified)",
     description:
-      "Primary reasoning and multimodal model slot. Currently running local deterministic demo responses.",
+      "Primary reasoning and multimodal model slot wired to POST /api/chat. Status upgrades to Connected after a verified server response.",
     adapterContract: "AiProviderAdapter",
-    requiredCapabilities: ["Streaming chat completion", "Tool calling", "Context caching"],
+    requiredCapabilities: ["Server-side /api/chat", "Conversation history", "Session context"],
   },
   {
     id: "elevenlabs",

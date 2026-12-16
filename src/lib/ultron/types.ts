@@ -23,7 +23,13 @@ export type IntegrationId =
   | "youtube"
   | "persistent-memory";
 
-export type IntegrationConnectionState = "not_connected";
+export type GeminiConnectionStatus = "unverified" | "connected" | "error";
+
+export type IntegrationConnectionState =
+  | "not_connected"
+  | "unverified"
+  | "connected"
+  | "error";
 
 export interface IntegrationDescriptor {
   id: IntegrationId;
@@ -42,6 +48,9 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   isDemoResponse: boolean;
+  provider?: "gemini" | "local-demo";
+  model?: string;
+  isError?: boolean;
   source?: "text" | "voice" | "quick-action";
   demoNote?: string;
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import type { CoreStatus } from "@/lib/ultron/types";
+import type { CoreStatus, GeminiConnectionStatus } from "@/lib/ultron/types";
 
 interface AiCoreProps {
   coreStatus: CoreStatus;
+  geminiStatus: GeminiConnectionStatus;
   wakeAnimationEnabled: boolean;
   isListening: boolean;
   isMuted: boolean;
@@ -11,41 +12,52 @@ interface AiCoreProps {
   onNavigateChat: () => void;
 }
 
-const STATE_COPY: Record<
-  CoreStatus,
-  { badge: string; headline: string; detail: string }
-> = {
-  online: {
-    badge: "ULTRON ONLINE",
-    headline: "Aurora Neural Core Active",
-    detail: "Local UI command shell ready • External AI models & APIs not connected yet",
-  },
-  listening: {
-    badge: "ULTRON ONLINE • LISTENING",
-    headline: "Capturing Voice Stream",
-    detail: "Browser SpeechRecognition active • Speak clearly into your microphone",
-  },
-  processing: {
-    badge: "ULTRON ONLINE • PROCESSING",
-    headline: "Synthesizing Local Demo Reply",
-    detail: "Computing deterministic response from local session state",
-  },
-  muted: {
-    badge: "ULTRON ONLINE • MUTED",
-    headline: "Audio Channel Silenced",
-    detail: "Microphone capture and speech synthesis paused while muted",
-  },
-};
+function getStateCopy(
+  coreStatus: CoreStatus,
+  geminiStatus: GeminiConnectionStatus,
+): { badge: string; headline: string; detail: string } {
+  switch (coreStatus) {
+    case "listening":
+      return {
+        badge: "ULTRON ONLINE • LISTENING",
+        headline: "Capturing Voice Stream",
+        detail: "Browser SpeechRecognition active • Speak clearly into your microphone",
+      };
+    case "processing":
+      return {
+        badge: "ULTRON ONLINE • PROCESSING",
+        headline: "Querying Gemini Intelligence",
+        detail: "Waiting for response from server-side /api/chat route",
+      };
+    case "muted":
+      return {
+        badge: "ULTRON ONLINE • MUTED",
+        headline: "Audio Channel Silenced",
+        detail: "Microphone capture and speech synthesis paused while muted",
+      };
+    case "online":
+    default:
+      return {
+        badge: "ULTRON ONLINE",
+        headline: "Aurora Neural Core Active",
+        detail:
+          geminiStatus === "connected"
+            ? "Gemini chat connected via /api/chat • Other external slots pending"
+            : "Gemini route staged (/api/chat) • Connection verified on first live reply",
+      };
+  }
+}
 
 export function AiCore({
   coreStatus,
+  geminiStatus,
   wakeAnimationEnabled,
   isListening,
   isMuted,
   onQuickPulseMic,
   onNavigateChat,
 }: AiCoreProps) {
-  const copy = STATE_COPY[coreStatus];
+  const copy = getStateCopy(coreStatus, geminiStatus);
   const animate = wakeAnimationEnabled;
 
   return (

@@ -1,9 +1,14 @@
-import type { IntegrationDescriptor, MemoryEntry } from "./types";
+import type {
+  GeminiConnectionStatus,
+  IntegrationDescriptor,
+  MemoryEntry,
+} from "./types";
 
 interface DemoContext {
   memoryCount: number;
   memoryEntries: MemoryEntry[];
   integrations: IntegrationDescriptor[];
+  geminiStatus: GeminiConnectionStatus;
   isMuted: boolean;
   speechSupported: boolean;
 }
@@ -24,19 +29,26 @@ export function buildDemoResponse(
 ): DemoReplyResult {
   const input = rawInput.trim();
   const lower = input.toLowerCase();
-  const connectedCount = 0;
+  const connectedCount = context.geminiStatus === "connected" ? 1 : 0;
   const totalSlots = context.integrations.length;
+  const geminiSummary =
+    context.geminiStatus === "connected"
+      ? "Google Gemini is verified via /api/chat"
+      : context.geminiStatus === "error"
+        ? "Google Gemini (/api/chat) reported an error on the last check"
+        : "Google Gemini (/api/chat) is staged and unverified";
 
   if (lower.includes("diagnostic") || lower.includes("status") || lower.includes("health")) {
     return {
       content: [
         "ULTRON Local Diagnostics Complete:",
         "• Core Interface: Online (local browser UI state)",
+        `• AI Route: ${geminiSummary}`,
         `• Audio Channel: ${context.isMuted ? "Muted" : "Active"} (${context.speechSupported ? "Browser SpeechRecognition available" : "SpeechRecognition unsupported in this browser"})`,
         `• Session Memory: ${context.memoryCount} local note(s) held in memory (non-persistent)`,
-        `• External Services: ${connectedCount}/${totalSlots} connected (Gemini, ElevenLabs, Google Calendar, YouTube, and Persistent Memory remain unconnected).`,
+        `• External Services: ${connectedCount}/${totalSlots} connected (ElevenLabs, Google Calendar, YouTube, and Persistent Memory remain unconnected).`,
       ].join("\n"),
-      demoNote: "Local Demo Response • Deterministic UI diagnostics (no external AI model connected)",
+      demoNote: "Local Diagnostic Summary • Browser state check",
     };
   }
 
@@ -53,8 +65,8 @@ export function buildDemoResponse(
   ) {
     return {
       content:
-        `External services status (${connectedCount}/${totalSlots} connected): Google Gemini, ElevenLabs, Google Calendar, YouTube, and Persistent Memory are currently NOT connected. Their adapter contracts are staged in the architecture so server-side credentials and handlers can be attached safely when ready.`,
-      demoNote: "Local Demo Response • Static integration registry summary",
+        `External services status (${connectedCount}/${totalSlots} connected): ${geminiSummary}. ElevenLabs, Google Calendar, YouTube, and Persistent Memory are currently NOT connected.`,
+      demoNote: "Local Diagnostic Summary • Integration registry check",
     };
   }
 

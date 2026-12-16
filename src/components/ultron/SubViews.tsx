@@ -159,12 +159,12 @@ export function IntegrationsView({
               Integration Architecture Slots
             </h2>
             <p className="text-xs text-[#94A3B8]">
-              All external providers are currently disconnected. No API keys or live credentials are present.
+              Google Gemini verifies on your first live /api/chat reply. Other external providers remain disconnected.
             </p>
           </div>
         </div>
         <span className="rounded-full border border-slate-400/20 bg-[#111A2E] px-3 py-1 font-mono text-[11px] tabular-nums text-[#94A3B8]">
-          0 / {integrations.length} Connected
+          {integrations.filter((item) => item.status === "connected").length} / {integrations.length} Connected
         </span>
       </div>
 
@@ -184,7 +184,17 @@ export function IntegrationsView({
                     {item.name}
                   </h3>
                 </div>
-                <span className="rounded-full border border-slate-500/30 bg-[#0B1020]/75 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+                    item.status === "connected"
+                      ? "border-cyan-400/35 bg-cyan-400/15 text-cyan-200"
+                      : item.status === "error"
+                        ? "border-amber-400/35 bg-amber-400/10 text-amber-200"
+                        : item.status === "unverified"
+                          ? "border-violet-400/30 bg-violet-500/15 text-violet-200"
+                          : "border-slate-500/30 bg-[#0B1020]/75 text-[#94A3B8]"
+                  }`}
+                >
                   {item.statusLabel}
                 </span>
               </div>

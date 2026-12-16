@@ -7,6 +7,7 @@ import type {
   ActivityItem,
   ChatMessage,
   CoreStatus,
+  GeminiConnectionStatus,
   IntegrationDescriptor,
   MemoryEntry,
   NavSection,
@@ -130,10 +131,11 @@ const INITIAL_MESSAGES: ChatMessage[] = [
     id: "msg-boot-1",
     role: "assistant",
     content:
-      "ULTRON local command shell initialized. Ask a question, issue a quick action, or engage the browser microphone to test the interface.",
+      "ULTRON command shell initialized. Send a message or voice command to chat with Gemini via /api/chat, or use Quick Actions for local diagnostics.",
     timestamp: "Session Start",
     isDemoResponse: true,
-    demoNote: "Local Demo Response • No external LLM or API is connected yet",
+    provider: "local-demo",
+    demoNote: "Local Startup Notice • Gemini connection verifies on your first live reply",
   },
 ];
 
@@ -142,7 +144,7 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     id: "act-boot-1",
     category: "system",
     title: "Command Center Initialized",
-    detail: "Loaded ULTRON UI shell in local demo mode (0 external APIs connected).",
+    detail: "Loaded ULTRON UI shell; /api/chat route staged (Gemini unverified until first reply).",
     timestamp: "Session Start",
   },
   {
@@ -158,7 +160,7 @@ const INITIAL_MEMORY: MemoryEntry[] = [
   {
     id: "mem-1",
     key: "Runtime Mode",
-    summary: "Running in local UI demo mode with deterministic simulated responses.",
+    summary: "Chat wired to server-side /api/chat; session memory remains local and volatile.",
     scope: "session-local",
     createdAt: "Session Start",
   },
@@ -183,6 +185,8 @@ export function UltronCommandCenter() {
   const [isMuted, setIsMuted] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [geminiStatus, setGeminiStatus] = useState<GeminiConnectionStatus>("unverified");
+  const [chatError, setChatError] = useState<string | null>(null);
   const [interimTranscript, setInterimTranscript] = useState("");
   const [lastTranscript, setLastTranscript] = useState("");
   const [voiceError, setVoiceError] = useState<string | null>(null);
@@ -199,6 +203,8 @@ export function UltronCommandCenter() {
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const replyTimeoutRef = useRef<number | null>(null);
+  const inFlightRef = useRef<boolean>(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const idCounterRef = useRef(10);
 
   const nextId = useCallback((prefix: string) => {
@@ -245,9 +251,9 @@ export function UltronCommandCenter() {
   );
 
   const handleSendMessage = useCallback(
-    (rawText: string, source: "text" | "voice" | "quick-action" = "text") => {
+    async (rawText: string, source: "text" | "voice" | "quick-action" = "text") => {
       const trimmed = rawText.trim();
-      if (!trimmed) return;
+      if (!trimmed || inFlightRef.current) return;
 
       const userMsg: ChatMessage = {
         id: nextId("msg"),
@@ -258,8 +264,22 @@ export function UltronCommandCenter() {
         source,
       };
 
-      setMessages((prev) => [...prev, userMsg]);
+      const historyPayload = messages
+        .filter(
+          (msg) =>
+            (msg.role === "user" || msg.role === "assistant") &&
+            !msg.isError &&
+            msg.id !== "msg-boot-1",
+        )
+        .map((msg) => ({
+          role: msg.role,
+          content: msg.content,
+        }));
+
+      inFlightRef.current = true;
       setIsProcessing(true);
+      setChatError(null);
+      setMessages((prev) => [...prev, userMsg]);
 
       logActivity(
         source === "voice" ? "voice" : source === "quick-action" ? "action" : "chat",
@@ -271,50 +291,151 @@ export function UltronCommandCenter() {
         trimmed,
       );
 
-      if (replyTimeoutRef.current !== null) {
-        window.clearTimeout(replyTimeoutRef.current);
+      if (source === "quick-action") {
+        if (replyTimeoutRef.current !== null) {
+          window.clearTimeout(replyTimeoutRef.current);
+        }
+
+        replyTimeoutRef.current = window.setTimeout(() => {
+          const result = buildDemoResponse(trimmed, {
+            memoryCount: memoryEntries.length,
+            memoryEntries,
+            integrations: INTEGRATION_REGISTRY,
+            geminiStatus,
+            isMuted,
+            speechSupported,
+          });
+
+          const assistantMsg: ChatMessage = {
+            id: nextId("msg"),
+            role: "assistant",
+            content: result.content,
+            timestamp: currentTimestamp(),
+            isDemoResponse: true,
+            provider: "local-demo",
+            demoNote: result.demoNote,
+          };
+
+          setMessages((prev) => [...prev, assistantMsg]);
+          inFlightRef.current = false;
+          setIsProcessing(false);
+          speakIfEnabled(result.content);
+        }, 220);
+        return;
       }
 
-      replyTimeoutRef.current = window.setTimeout(() => {
-        const result = buildDemoResponse(trimmed, {
-          memoryCount: memoryEntries.length,
-          memoryEntries,
-          integrations: INTEGRATION_REGISTRY,
-          isMuted,
-          speechSupported,
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: trimmed,
+            history: historyPayload,
+            memoryContext: memoryEntries.map((entry) => ({
+              key: entry.key,
+              summary: entry.summary,
+            })),
+          }),
+          signal: controller.signal,
         });
+
+        let payload: {
+          reply?: unknown;
+          model?: unknown;
+          provider?: unknown;
+          error?: unknown;
+        } | null = null;
+
+        try {
+          payload = (await response.json()) as {
+            reply?: unknown;
+            model?: unknown;
+            provider?: unknown;
+            error?: unknown;
+          };
+        } catch {
+          payload = null;
+        }
+
+        if (!response.ok || typeof payload?.reply !== "string" || !payload.reply.trim()) {
+          const serverError =
+            typeof payload?.error === "string" && payload.error.trim()
+              ? payload.error.trim()
+              : `Gemini API request failed (HTTP ${response.status}).`;
+          throw new Error(serverError);
+        }
+
+        const replyText = payload.reply.trim();
+        const modelName =
+          typeof payload.model === "string" && payload.model.trim()
+            ? payload.model.trim()
+            : "gemini";
+
+        setGeminiStatus("connected");
 
         const assistantMsg: ChatMessage = {
           id: nextId("msg"),
           role: "assistant",
-          content: result.content,
+          content: replyText,
           timestamp: currentTimestamp(),
-          isDemoResponse: true,
-          demoNote: result.demoNote,
+          isDemoResponse: false,
+          provider: "gemini",
+          model: modelName,
+          demoNote: `Live Gemini Response • ${modelName}`,
         };
 
         setMessages((prev) => [...prev, assistantMsg]);
-
-        if (result.suggestedMemory) {
-          const newEntry: MemoryEntry = {
-            id: nextId("mem"),
-            key: result.suggestedMemory.key,
-            summary: result.suggestedMemory.summary,
-            scope: "session-local",
-            createdAt: currentTimestamp(),
-          };
-          setMemoryEntries((prev) => [newEntry, ...prev].slice(0, 12));
+        logActivity(
+          "chat",
+          "Gemini Response Received",
+          `Received live response from ${modelName}.`,
+        );
+        speakIfEnabled(replyText);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
         }
 
+        const readableError =
+          error instanceof Error && error.message.trim()
+            ? error.message.trim()
+            : "Unable to reach /api/chat. Verify the server is running and try again.";
+
+        setGeminiStatus("error");
+        setChatError(readableError);
+
+        const errorMsg: ChatMessage = {
+          id: nextId("msg"),
+          role: "assistant",
+          content: readableError,
+          timestamp: currentTimestamp(),
+          isDemoResponse: false,
+          isError: true,
+          demoNote: "API Error • No response returned by Gemini",
+        };
+
+        setMessages((prev) => [...prev, errorMsg]);
+        logActivity("chat", "Gemini Request Failed", readableError);
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
+        inFlightRef.current = false;
         setIsProcessing(false);
-        speakIfEnabled(result.content);
-      }, 320);
+      }
     },
     [
       currentTimestamp,
+      geminiStatus,
       isMuted,
       logActivity,
       memoryEntries,
+      messages,
       nextId,
       speakIfEnabled,
       speechSupported,
@@ -461,17 +582,27 @@ export function UltronCommandCenter() {
   );
 
   const handleClearChat = useCallback(() => {
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+    if (replyTimeoutRef.current !== null) {
+      window.clearTimeout(replyTimeoutRef.current);
+      replyTimeoutRef.current = null;
+    }
+    inFlightRef.current = false;
+    setIsProcessing(false);
+    setChatError(null);
     setMessages([
       {
         id: nextId("msg"),
         role: "assistant",
-        content: "Chat log cleared. ULTRON local demo console is ready.",
+        content: "Chat log cleared. ULTRON AI console is ready.",
         timestamp: currentTimestamp(),
         isDemoResponse: true,
-        demoNote: "Local Demo Response • Session chat reset",
+        provider: "local-demo",
+        demoNote: "Local Notice • Session chat history reset",
       },
     ]);
-    logActivity("chat", "Chat Log Cleared", "Reset local demo conversation history.");
+    logActivity("chat", "Chat Log Cleared", "Reset conversation history.");
   }, [currentTimestamp, logActivity, nextId]);
 
   const handleAddMemory = useCallback(
@@ -564,9 +695,10 @@ export function UltronCommandCenter() {
     ],
   );
 
-  // Clean up speech recognition and timers on unmount
+  // Clean up speech recognition, in-flight requests, and timers on unmount
   useEffect(() => {
     return () => {
+      abortControllerRef.current?.abort();
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -640,8 +772,35 @@ export function UltronCommandCenter() {
     };
   }, [epochSeconds]);
 
-  const connectedServicesCount = 0;
-  const totalServicesCount = INTEGRATION_REGISTRY.length;
+  const liveIntegrations = useMemo<IntegrationDescriptor[]>(
+    () =>
+      INTEGRATION_REGISTRY.map((item) => {
+        if (item.id !== "gemini") return item;
+        if (geminiStatus === "connected") {
+          return {
+            ...item,
+            status: "connected",
+            statusLabel: "Connected",
+            description:
+              "Verified live connection via server-side POST /api/chat using @google/genai.",
+          };
+        }
+        if (geminiStatus === "error") {
+          return {
+            ...item,
+            status: "error",
+            statusLabel: "Error",
+            description:
+              "Last request to POST /api/chat failed. Verify server configuration and GEMINI_API_KEY.",
+          };
+        }
+        return item;
+      }),
+    [geminiStatus],
+  );
+
+  const connectedServicesCount = geminiStatus === "connected" ? 1 : 0;
+  const totalServicesCount = liveIntegrations.length;
 
   return (
     <div className="aurora-canvas-bg flex min-h-screen bg-[#0B1020] text-[#F1F5F9]">
@@ -650,6 +809,7 @@ export function UltronCommandCenter() {
         onSelectSection={setActiveSection}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        geminiStatus={geminiStatus}
         connectedServicesCount={connectedServicesCount}
         totalServicesCount={totalServicesCount}
       />
@@ -670,6 +830,7 @@ export function UltronCommandCenter() {
           {activeSection === "dashboard" && (
             <div className="space-y-5 lg:space-y-6">
               <SystemOverviewCards
+                geminiStatus={geminiStatus}
                 voiceStatus={voiceStatus}
                 isMuted={isMuted}
                 memoryCount={memoryEntries.length}
@@ -683,6 +844,7 @@ export function UltronCommandCenter() {
                 <div className="space-y-5 lg:space-y-6 xl:col-span-5">
                   <AiCore
                     coreStatus={coreStatus}
+                    geminiStatus={geminiStatus}
                     wakeAnimationEnabled={settings.wakeAnimationEnabled}
                     isListening={isListening}
                     isMuted={isMuted}
@@ -713,6 +875,9 @@ export function UltronCommandCenter() {
                   <AiChatPanel
                     messages={messages}
                     isProcessing={isProcessing}
+                    geminiStatus={geminiStatus}
+                    chatError={chatError}
+                    onDismissError={() => setChatError(null)}
                     onSendMessage={handleSendMessage}
                     onClearChat={handleClearChat}
                   />
@@ -732,6 +897,9 @@ export function UltronCommandCenter() {
                 <AiChatPanel
                   messages={messages}
                   isProcessing={isProcessing}
+                  geminiStatus={geminiStatus}
+                  chatError={chatError}
+                  onDismissError={() => setChatError(null)}
                   onSendMessage={handleSendMessage}
                   onClearChat={handleClearChat}
                   expanded
@@ -749,6 +917,7 @@ export function UltronCommandCenter() {
               <div className="lg:col-span-5">
                 <AiCore
                   coreStatus={coreStatus}
+                  geminiStatus={geminiStatus}
                   wakeAnimationEnabled={settings.wakeAnimationEnabled}
                   isListening={isListening}
                   isMuted={isMuted}
@@ -783,7 +952,7 @@ export function UltronCommandCenter() {
 
           {activeSection === "integrations" && (
             <IntegrationsView
-              integrations={INTEGRATION_REGISTRY}
+              integrations={liveIntegrations}
               onInspectIntegration={handleInspectIntegration}
             />
           )}
