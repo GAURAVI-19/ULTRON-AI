@@ -6,12 +6,13 @@ export type NavSection =
   | "integrations"
   | "settings";
 
-export type CoreStatus = "online" | "listening" | "processing" | "muted";
+export type CoreStatus = "online" | "listening" | "processing" | "speaking" | "muted";
 
 export type VoiceStatus =
   | "idle"
   | "listening"
   | "processing"
+  | "speaking"
   | "muted"
   | "unsupported"
   | "error";
@@ -126,12 +127,25 @@ export interface ActivityItem {
   timestamp: string;
 }
 
+export interface BrowserVoiceOption {
+  voiceURI: string;
+  name: string;
+  lang: string;
+  localService: boolean;
+  default: boolean;
+}
+
 export interface UltronSettings {
   speechReadoutEnabled: boolean;
   wakeAnimationEnabled: boolean;
   compactMetrics: boolean;
   voiceLanguage: string;
   autoMemoryExtraction: boolean;
+  voiceURI: string;
+  speechRate: number;
+  speechPitch: number;
+  continuousConversation: boolean;
+  speechPauseMs: number;
 }
 
 /**
@@ -155,6 +169,48 @@ export interface AiProviderAdapter {
   readonly id: string;
   readonly isConnected: boolean;
   generateReply(request: AiProviderRequest): Promise<AiProviderResponse>;
+}
+
+export interface SpeechToTextCallbacks {
+  onStart?: () => void;
+  onInterim?: (text: string) => void;
+  onFinal?: (text: string) => void;
+  onError?: (errorMessage: string, errorCode: string) => void;
+  onEnd?: () => void;
+}
+
+export interface SpeechToTextOptions {
+  lang: string;
+  pauseCommitMs: number;
+}
+
+export interface SpeechToTextAdapter {
+  isSupported(): boolean;
+  start(options: SpeechToTextOptions, callbacks: SpeechToTextCallbacks): void;
+  stop(): void;
+  abort(): void;
+}
+
+export interface TextToSpeechOptions {
+  lang: string;
+  voiceURI?: string;
+  rate: number;
+  pitch: number;
+}
+
+export interface TextToSpeechCallbacks {
+  onStart?: () => void;
+  onEnd?: () => void;
+  onStop?: () => void;
+  onError?: (message: string) => void;
+}
+
+export interface TextToSpeechAdapter {
+  isSupported(): boolean;
+  getVoices(): BrowserVoiceOption[];
+  onVoicesChanged(listener: () => void): () => void;
+  speak(text: string, options: TextToSpeechOptions, callbacks?: TextToSpeechCallbacks): void;
+  stop(): void;
 }
 
 export interface VoiceProviderAdapter {

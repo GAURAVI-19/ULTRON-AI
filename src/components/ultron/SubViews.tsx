@@ -1,6 +1,10 @@
 "use client";
 
-import type { IntegrationDescriptor, UltronSettings } from "@/lib/ultron/types";
+import type {
+  BrowserVoiceOption,
+  IntegrationDescriptor,
+  UltronSettings,
+} from "@/lib/ultron/types";
 import { IconIntegrations, IconSettings } from "./icons";
 
 interface IntegrationsViewProps {
@@ -102,15 +106,25 @@ export function IntegrationsView({
 interface SettingsViewProps {
   settings: UltronSettings;
   isMuted: boolean;
+  isSpeaking: boolean;
+  ttsSupported: boolean;
+  availableVoices: BrowserVoiceOption[];
   onUpdateSettings: (patch: Partial<UltronSettings>) => void;
   onToggleMute: () => void;
+  onTestVoice: () => void;
+  onStopVoicePreview: () => void;
 }
 
 export function SettingsView({
   settings,
   isMuted,
+  isSpeaking,
+  ttsSupported,
+  availableVoices,
   onUpdateSettings,
   onToggleMute,
+  onTestVoice,
+  onStopVoicePreview,
 }: SettingsViewProps) {
   return (
     <section className="glass-panel rounded-3xl p-6 sm:p-7">
@@ -324,6 +338,143 @@ export function SettingsView({
                 strokeLinejoin="round"
               />
             </svg>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-slate-400/15 bg-[#111A2E]/75 p-4">
+          <div>
+            <p id="setting-continuous-voice" className="text-sm font-medium text-[#F1F5F9]">
+              Continuous Voice Conversation
+            </p>
+            <p className="text-xs text-[#94A3B8]">
+              Automatically resume listening after ULTRON finishes speaking a voice reply (off by default).
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-labelledby="setting-continuous-voice"
+            aria-checked={settings.continuousConversation}
+            onClick={() =>
+              onUpdateSettings({
+                continuousConversation: !settings.continuousConversation,
+              })
+            }
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              settings.continuousConversation
+                ? "border-cyan-400/50 bg-gradient-to-r from-violet-500 to-cyan-400"
+                : "border-slate-500/35 bg-[#0B1020]"
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                settings.continuousConversation ? "translate-x-6" : "translate-x-1"
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-400/15 bg-[#111A2E]/75 p-4 sm:flex-row sm:items-center">
+          <div>
+            <label htmlFor="voice-profile-select" className="text-sm font-medium text-[#F1F5F9]">
+              Browser Voice Profile
+            </label>
+            <p className="text-xs text-[#94A3B8]">
+              {ttsSupported
+                ? `${availableVoices.length} browser voice${availableVoices.length === 1 ? "" : "s"} detected for speech synthesis.`
+                : "Speech synthesis is unsupported in this browser."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative inline-flex items-center">
+              <select
+                id="voice-profile-select"
+                value={settings.voiceURI}
+                disabled={!ttsSupported}
+                onChange={(event) =>
+                  onUpdateSettings({ voiceURI: event.target.value })
+                }
+                className="w-full max-w-64 appearance-none rounded-xl border border-slate-400/20 bg-[#0B1020] py-2.5 pl-3.5 pr-9 text-xs leading-5 text-[#F1F5F9] transition-colors focus:border-cyan-400/55 focus:outline-none focus:ring-2 focus:ring-cyan-400/25 disabled:opacity-45 sm:w-auto"
+              >
+                <option value="">System Default (Auto)</option>
+                {availableVoices.map((voice) => (
+                  <option key={voice.voiceURI} value={voice.voiceURI}>
+                    {voice.name} ({voice.lang})
+                  </option>
+                ))}
+              </select>
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 h-4 w-4 text-[#94A3B8]"
+              >
+                <path
+                  d="M6 8l4 4 4-4"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+
+            <button
+              type="button"
+              onClick={isSpeaking ? onStopVoicePreview : onTestVoice}
+              disabled={!ttsSupported || isMuted}
+              className="rounded-xl border border-cyan-400/30 bg-[#151F35] px-3 py-2 text-xs font-medium text-cyan-200 transition-colors hover:border-cyan-400/50 hover:bg-[#1a2742] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {isSpeaking ? "Stop Preview" : "Test Voice"}
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-400/15 bg-[#111A2E]/75 p-4 sm:grid-cols-2">
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="speech-rate-range" className="text-sm font-medium text-[#F1F5F9]">
+                Speech Rate
+              </label>
+              <span className="font-mono text-xs tabular-nums text-cyan-300">
+                {settings.speechRate.toFixed(2)}x
+              </span>
+            </div>
+            <input
+              id="speech-rate-range"
+              type="range"
+              min="0.6"
+              max="1.5"
+              step="0.05"
+              value={settings.speechRate}
+              onChange={(event) =>
+                onUpdateSettings({ speechRate: Number(event.target.value) })
+              }
+              className="mt-2.5 w-full accent-cyan-400"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between">
+              <label htmlFor="speech-pitch-range" className="text-sm font-medium text-[#F1F5F9]">
+                Speech Pitch
+              </label>
+              <span className="font-mono text-xs tabular-nums text-violet-300">
+                {settings.speechPitch.toFixed(2)}
+              </span>
+            </div>
+            <input
+              id="speech-pitch-range"
+              type="range"
+              min="0.6"
+              max="1.4"
+              step="0.05"
+              value={settings.speechPitch}
+              onChange={(event) =>
+                onUpdateSettings({ speechPitch: Number(event.target.value) })
+              }
+              className="mt-2.5 w-full accent-violet-400"
+            />
           </div>
         </div>
       </div>

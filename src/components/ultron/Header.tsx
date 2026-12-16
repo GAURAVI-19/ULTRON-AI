@@ -18,7 +18,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
   dashboard: "Command Center",
   chat: "AI Chat Console",
   voice: "Voice Assistant",
-  memory: "Session Memory",
+  memory: "Persistent Memory",
   integrations: "Service Integrations",
   settings: "System Settings",
 };
@@ -27,6 +27,7 @@ const CORE_STATUS_LABELS: Record<CoreStatus, string> = {
   online: "ULTRON ONLINE",
   listening: "LISTENING",
   processing: "PROCESSING",
+  speaking: "SPEAKING",
   muted: "AUDIO MUTED",
 };
 
@@ -110,7 +111,9 @@ export function Header({
                   ? "bg-slate-500"
                   : coreStatus === "listening"
                     ? "bg-cyan-300 animate-ping"
-                    : "bg-cyan-400 shadow-[0_0_10px_#22D3EE]"
+                    : coreStatus === "speaking"
+                      ? "bg-violet-400 animate-pulse shadow-[0_0_12px_#8B5CF6]"
+                      : "bg-cyan-400 shadow-[0_0_10px_#22D3EE]"
               }`}
               aria-hidden="true"
             />

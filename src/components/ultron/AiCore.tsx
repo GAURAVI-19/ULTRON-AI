@@ -7,8 +7,10 @@ interface AiCoreProps {
   geminiStatus: GeminiConnectionStatus;
   wakeAnimationEnabled: boolean;
   isListening: boolean;
+  isSpeaking: boolean;
   isMuted: boolean;
   onQuickPulseMic: () => void;
+  onStopSpeaking: () => void;
   onNavigateChat: () => void;
 }
 
@@ -25,9 +27,15 @@ function getStateCopy(
       };
     case "processing":
       return {
-        badge: "ULTRON ONLINE • PROCESSING",
+        badge: "ULTRON ONLINE • THINKING",
         headline: "Querying Gemini Intelligence",
         detail: "Waiting for response from server-side /api/chat route",
+      };
+    case "speaking":
+      return {
+        badge: "ULTRON ONLINE • SPEAKING",
+        headline: "Delivering Voice Response",
+        detail: "Browser speech synthesis active • Click Stop Speaking or Mic to interrupt",
       };
     case "muted":
       return {
@@ -53,12 +61,15 @@ export function AiCore({
   geminiStatus,
   wakeAnimationEnabled,
   isListening,
+  isSpeaking,
   isMuted,
   onQuickPulseMic,
+  onStopSpeaking,
   onNavigateChat,
 }: AiCoreProps) {
   const copy = getStateCopy(coreStatus, geminiStatus);
   const animate = wakeAnimationEnabled;
+  const isActiveAudio = (isListening || isSpeaking) && !isMuted;
 
   return (
     <section
@@ -73,7 +84,7 @@ export function AiCore({
         } ${
           isMuted
             ? "bg-slate-600/15"
-            : isListening
+            : isActiveAudio
               ? "bg-gradient-to-tr from-violet-500/35 via-cyan-400/30 to-violet-400/25"
               : "bg-gradient-to-tr from-violet-600/25 via-cyan-400/18 to-indigo-500/20"
         }`}
@@ -88,7 +99,9 @@ export function AiCore({
                 ? "bg-slate-500"
                 : isListening
                   ? "bg-cyan-300 animate-ping"
-                  : "bg-cyan-400 shadow-[0_0_12px_#22D3EE]"
+                  : isSpeaking
+                    ? "bg-violet-400 animate-pulse shadow-[0_0_12px_#8B5CF6]"
+                    : "bg-cyan-400 shadow-[0_0_12px_#22D3EE]"
             }`}
             aria-hidden="true"
           />
@@ -97,8 +110,8 @@ export function AiCore({
 
         {/* Central Animated Aurora Core */}
         <div className="relative my-4 flex h-48 w-48 items-center justify-center sm:my-5 sm:h-56 sm:w-56">
-          {/* Listening Ripple Waves */}
-          {animate && isListening && !isMuted && (
+          {/* Listening / Speaking Ripple Waves */}
+          {animate && isActiveAudio && (
             <>
               <span
                 aria-hidden="true"
@@ -192,18 +205,20 @@ export function AiCore({
           {/* Pulsing Aurora Nucleus */}
           <button
             type="button"
-            onClick={onQuickPulseMic}
+            onClick={isSpeaking ? onStopSpeaking : onQuickPulseMic}
             aria-label={
               isMuted
                 ? "Core muted. Click to focus voice status."
-                : isListening
-                  ? "Stop voice listening"
-                  : "Activate voice listening"
+                : isSpeaking
+                  ? "Stop ULTRON speech playback"
+                  : isListening
+                    ? "Stop voice listening"
+                    : "Activate voice listening"
             }
             className={`group relative flex h-32 w-32 items-center justify-center rounded-full border transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 sm:h-36 sm:w-36 ${
               isMuted
                 ? "border-slate-600/60 bg-[#111A2E]/95 shadow-inner"
-                : isListening
+                : isActiveAudio
                   ? "scale-105 border-cyan-300/80 bg-gradient-to-b from-violet-950/90 via-[#151F35] to-[#0B1020] shadow-[0_0_64px_-6px_rgba(34,211,238,0.75),0_0_40px_-8px_rgba(139,92,246,0.65)]"
                   : "border-violet-400/45 bg-gradient-to-b from-[#1a2542] via-[#111A2E] to-[#0B1020] shadow-[0_0_52px_-10px_rgba(139,92,246,0.6),0_0_32px_-12px_rgba(34,211,238,0.45)] hover:scale-[1.03] hover:border-cyan-400/65"
             } ${animate ? "animate-core-breathe" : ""}`}
@@ -232,7 +247,13 @@ export function AiCore({
                 ULTRON
               </span>
               <span className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.22em] text-cyan-300/85">
-                {isMuted ? "MUTED" : isListening ? "ACTIVE" : "AURORA"}
+                {isMuted
+                  ? "MUTED"
+                  : isSpeaking
+                    ? "SPEAKING"
+                    : isListening
+                      ? "ACTIVE"
+                      : "AURORA"}
               </span>
             </div>
           </button>
@@ -247,13 +268,23 @@ export function AiCore({
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={onQuickPulseMic}
-            className="rounded-xl border border-cyan-400/35 bg-gradient-to-r from-violet-600/85 to-cyan-500/80 px-4.5 py-2.5 text-xs font-semibold tracking-wide text-white shadow-[0_10px_28px_-10px_rgba(34,211,238,0.55)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
-          >
-            {isListening ? "Stop Listening" : isMuted ? "Voice Paused (Muted)" : "Engage Voice Input"}
-          </button>
+          {isSpeaking ? (
+            <button
+              type="button"
+              onClick={onStopSpeaking}
+              className="rounded-xl border border-violet-400/45 bg-gradient-to-r from-violet-600/90 to-indigo-500/85 px-4.5 py-2.5 text-xs font-semibold tracking-wide text-white shadow-[0_10px_28px_-10px_rgba(139,92,246,0.65)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              Stop Speaking
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onQuickPulseMic}
+              className="rounded-xl border border-cyan-400/35 bg-gradient-to-r from-violet-600/85 to-cyan-500/80 px-4.5 py-2.5 text-xs font-semibold tracking-wide text-white shadow-[0_10px_28px_-10px_rgba(34,211,238,0.55)] transition-all hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+            >
+              {isListening ? "Stop Listening" : isMuted ? "Voice Paused (Muted)" : "Engage Voice Input"}
+            </button>
+          )}
           <button
             type="button"
             onClick={onNavigateChat}

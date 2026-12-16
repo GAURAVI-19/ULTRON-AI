@@ -28,8 +28,12 @@ const VOICE_BADGE_MAP: Record<VoiceStatus, { label: string; tone: string }> = {
     tone: "text-cyan-100 border-cyan-300/45 bg-gradient-to-r from-violet-500/25 to-cyan-400/25",
   },
   processing: {
-    label: "Processing",
+    label: "Thinking",
     tone: "text-violet-200 border-violet-400/35 bg-violet-500/15",
+  },
+  speaking: {
+    label: "Speaking",
+    tone: "text-cyan-100 border-violet-400/45 bg-gradient-to-r from-violet-500/25 to-cyan-400/25",
   },
   muted: {
     label: "Muted",
@@ -121,7 +125,15 @@ export function SystemOverviewCards({
           Voice Status
         </h3>
         <p className="mt-0.5 text-base font-semibold text-[#F1F5F9] sm:text-lg">
-          {isMuted ? "Output Muted" : voiceStatus === "listening" ? "Mic Active" : "Browser Audio"}
+          {isMuted
+            ? "Output Muted"
+            : voiceStatus === "speaking"
+              ? "Speaking Aloud"
+              : voiceStatus === "listening"
+                ? "Mic Active"
+                : voiceStatus === "processing"
+                  ? "Thinking"
+                  : "Browser Audio"}
         </p>
         {!compactMetrics && (
           <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">

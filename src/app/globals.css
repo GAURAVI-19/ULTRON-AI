@@ -167,6 +167,11 @@ body {
   transform-origin: bottom;
 }
 
+.animate-eq-speaking {
+  animation: eq-bar 0.65s ease-in-out infinite;
+  transform-origin: bottom;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-core-breathe,
   .animate-core-spin-slow,
@@ -174,7 +179,8 @@ body {
   .animate-core-spin-reverse,
   .animate-core-ripple,
   .animate-aurora-drift,
-  .animate-eq-bar {
+  .animate-eq-bar,
+  .animate-eq-speaking {
     animation: none;
   }
 }

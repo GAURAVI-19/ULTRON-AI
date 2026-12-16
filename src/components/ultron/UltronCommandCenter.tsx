@@ -18,6 +18,7 @@ import type {
   UltronSettings,
   VoiceStatus,
 } from "@/lib/ultron/types";
+import { useVoiceSession } from "@/lib/ultron/voice/use-voice-session";
 import { AiChatPanel } from "./AiChatPanel";
 import { AiCore } from "./AiCore";
 import { Header } from "./Header";
@@ -28,63 +29,6 @@ import { Sidebar } from "./Sidebar";
 import { IntegrationsView, SettingsView } from "./SubViews";
 import { SystemOverviewCards } from "./SystemOverviewCards";
 import { VoiceAssistantPanel } from "./VoiceAssistantPanel";
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  0: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionErrorEventLike {
-  error: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onstart: (() => void) | null;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
-
-interface WindowWithSpeech extends Window {
-  SpeechRecognition?: SpeechRecognitionConstructor;
-  webkitSpeechRecognition?: SpeechRecognitionConstructor;
-}
-
-function getSpeechRecognitionCtor(): SpeechRecognitionConstructor | null {
-  if (typeof window === "undefined") return null;
-  const win = window as WindowWithSpeech;
-  return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
-}
-
-function subscribeNoop() {
-  return () => {};
-}
-
-function getSpeechSupportSnapshot(): boolean {
-  return getSpeechRecognitionCtor() !== null;
-}
-
-function getSpeechSupportServerSnapshot(): boolean {
-  return false;
-}
 
 function subscribeClock(callback: () => void) {
   const intervalId = window.setInterval(callback, 1000);
@@ -111,24 +55,6 @@ function formatGreeting(hour: number): string {
   if (hour < 12) return "Good Morning";
   if (hour < 17) return "Good Afternoon";
   return "Good Evening";
-}
-
-function mapSpeechError(errorCode: string): string {
-  switch (errorCode) {
-    case "not-allowed":
-    case "service-not-allowed":
-      return "Microphone permission was denied. Allow microphone access in your browser settings and try again.";
-    case "audio-capture":
-      return "No microphone input device was detected. Connect an audio input device and retry.";
-    case "no-speech":
-      return "No speech was detected before the mic timed out. Click the microphone to try again.";
-    case "network":
-      return "Browser speech recognition encountered a network error while reaching its speech service.";
-    case "aborted":
-      return "Voice capture was interrupted.";
-    default:
-      return `Voice recognition encountered an issue (${errorCode}).`;
-  }
 }
 
 const INITIAL_MESSAGES: ChatMessage[] = [
@@ -162,12 +88,6 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
 ];
 
 export function UltronCommandCenter() {
-  const speechSupported = useSyncExternalStore(
-    subscribeNoop,
-    getSpeechSupportSnapshot,
-    getSpeechSupportServerSnapshot,
-  );
-
   const epochSeconds = useSyncExternalStore(
     subscribeClock,
     getClockSnapshot,
@@ -178,13 +98,9 @@ export function UltronCommandCenter() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [isMuted, setIsMuted] = useState(false);
-  const [isListening, setIsListening] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [geminiStatus, setGeminiStatus] = useState<GeminiConnectionStatus>("unverified");
   const [chatError, setChatError] = useState<string | null>(null);
-  const [interimTranscript, setInterimTranscript] = useState("");
-  const [lastTranscript, setLastTranscript] = useState("");
-  const [voiceError, setVoiceError] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
@@ -197,12 +113,19 @@ export function UltronCommandCenter() {
     compactMetrics: false,
     voiceLanguage: "en-US",
     autoMemoryExtraction: true,
+    voiceURI: "",
+    speechRate: 1.0,
+    speechPitch: 0.95,
+    continuousConversation: false,
+    speechPauseMs: 1200,
   });
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const replyTimeoutRef = useRef<number | null>(null);
   const inFlightRef = useRef<boolean>(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const sendMessageRef = useRef<
+    ((rawText: string, source?: "text" | "voice" | "quick-action") => Promise<void>) | null
+  >(null);
   const idCounterRef = useRef(10);
 
   const nextId = useCallback((prefix: string) => {
@@ -228,25 +151,15 @@ export function UltronCommandCenter() {
     [currentTimestamp, nextId],
   );
 
-  const speakIfEnabled = useCallback(
-    (text: string) => {
-      if (
-        isMuted ||
-        !settings.speechReadoutEnabled ||
-        typeof window === "undefined" ||
-        !("speechSynthesis" in window)
-      ) {
-        return;
-      }
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = settings.voiceLanguage;
-      utterance.rate = 1.0;
-      utterance.pitch = 0.92;
-      window.speechSynthesis.speak(utterance);
-    },
-    [isMuted, settings.speechReadoutEnabled, settings.voiceLanguage],
-  );
+  const voice = useVoiceSession({
+    isMuted,
+    isProcessing,
+    settings,
+    onTranscriptReady: useCallback((transcript: string) => {
+      void sendMessageRef.current?.(transcript, "voice");
+    }, []),
+    onLogActivity: logActivity,
+  });
 
   const loadMemories = useCallback(async () => {
     setMemoryStatus("loading");
@@ -337,6 +250,9 @@ export function UltronCommandCenter() {
           content: msg.content,
         }));
 
+      // Interrupt any active speech playback before processing a new turn
+      voice.stopSpeaking();
+
       inFlightRef.current = true;
       setIsProcessing(true);
       setChatError(null);
@@ -364,7 +280,7 @@ export function UltronCommandCenter() {
             integrations: INTEGRATION_REGISTRY,
             geminiStatus,
             isMuted,
-            speechSupported,
+            speechSupported: voice.speechSupported,
           });
 
           const assistantMsg: ChatMessage = {
@@ -380,7 +296,7 @@ export function UltronCommandCenter() {
           setMessages((prev) => [...prev, assistantMsg]);
           inFlightRef.current = false;
           setIsProcessing(false);
-          speakIfEnabled(result.content);
+          voice.speakReply(result.content, { fromVoiceTurn: false });
         }, 220);
         return;
       }
@@ -474,7 +390,7 @@ export function UltronCommandCenter() {
           void loadMemories();
         }
 
-        speakIfEnabled(replyText);
+        voice.speakReply(replyText, { fromVoiceTurn: source === "voice" });
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
           return;
@@ -518,130 +434,20 @@ export function UltronCommandCenter() {
       messages,
       nextId,
       settings.autoMemoryExtraction,
-      speakIfEnabled,
-      speechSupported,
+      voice,
     ],
   );
 
-  const stopListening = useCallback(() => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // Ignore stop errors if recognition already ended
-      }
-    }
-    setIsListening(false);
-    setInterimTranscript("");
-  }, []);
-
-  const startListening = useCallback(() => {
-    if (isMuted) {
-      setVoiceError("Audio is muted. Unmute first before starting voice capture.");
-      return;
-    }
-
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setVoiceError(
-        "Web Speech Recognition is not supported in this browser. Use the fallback prompt triggers below.",
-      );
-      return;
-    }
-
-    setVoiceError(null);
-    setInterimTranscript("");
-
-    try {
-      const recognition = new Ctor();
-      recognition.lang = settings.voiceLanguage;
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      recognition.onstart = () => {
-        setIsListening(true);
-        logActivity(
-          "voice",
-          "Microphone Listening Started",
-          `Listening with locale ${settings.voiceLanguage}.`,
-        );
-      };
-
-      recognition.onresult = (event) => {
-        let interim = "";
-        let finalText = "";
-
-        for (let i = event.resultIndex; i < event.results.length; i += 1) {
-          const result = event.results[i];
-          const transcript = result[0]?.transcript ?? "";
-          if (result.isFinal) {
-            finalText += transcript;
-          } else {
-            interim += transcript;
-          }
-        }
-
-        if (interim) {
-          setInterimTranscript(interim.trim());
-        }
-
-        if (finalText.trim()) {
-          const cleanFinal = finalText.trim();
-          setLastTranscript(cleanFinal);
-          setInterimTranscript("");
-          handleSendMessage(cleanFinal, "voice");
-        }
-      };
-
-      recognition.onerror = (event) => {
-        setIsListening(false);
-        setInterimTranscript("");
-        const message = mapSpeechError(event.error);
-        setVoiceError(message);
-        logActivity("voice", "Voice Capture Notice", message);
-      };
-
-      recognition.onend = () => {
-        setIsListening(false);
-        setInterimTranscript("");
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch {
-      setIsListening(false);
-      setVoiceError(
-        "Unable to initialize browser microphone capture. Check permissions and try again.",
-      );
-    }
-  }, [handleSendMessage, isMuted, logActivity, settings.voiceLanguage]);
-
-  const handleToggleListening = useCallback(() => {
-    if (isListening) {
-      stopListening();
-    } else {
-      startListening();
-    }
-  }, [isListening, startListening, stopListening]);
+  useEffect(() => {
+    sendMessageRef.current = handleSendMessage;
+  }, [handleSendMessage]);
 
   const handleToggleMute = useCallback(() => {
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
 
     if (nextMuted) {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // Ignore abort errors
-        }
-      }
-      setIsListening(false);
-      setInterimTranscript("");
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      voice.abortAll();
     }
 
     logActivity(
@@ -651,15 +457,14 @@ export function UltronCommandCenter() {
         ? "Voice input and speech synthesis paused."
         : "Audio channel restored to standby.",
     );
-  }, [isMuted, logActivity]);
+  }, [isMuted, logActivity, voice]);
 
   const handleSimulateVoicePrompt = useCallback(
     (samplePrompt: string) => {
-      setVoiceError(null);
-      setLastTranscript(samplePrompt);
-      handleSendMessage(samplePrompt, "voice");
+      voice.setSimulatedTranscript(samplePrompt);
+      void handleSendMessage(samplePrompt, "voice");
     },
-    [handleSendMessage],
+    [handleSendMessage, voice],
   );
 
   const handleClearChat = useCallback(() => {
@@ -672,6 +477,7 @@ export function UltronCommandCenter() {
     inFlightRef.current = false;
     setIsProcessing(false);
     setChatError(null);
+    voice.stopSpeaking();
     setMessages([
       {
         id: nextId("msg"),
@@ -684,7 +490,7 @@ export function UltronCommandCenter() {
       },
     ]);
     logActivity("chat", "Chat Log Cleared", "Reset conversation history.");
-  }, [currentTimestamp, logActivity, nextId]);
+  }, [currentTimestamp, logActivity, nextId, voice]);
 
   const handleCreateMemory = useCallback(
     async (input: MemoryMutationInput): Promise<boolean> => {
@@ -876,45 +682,36 @@ export function UltronCommandCenter() {
       },
       {
         id: "qa-voice",
-        label: isListening ? "Stop Voice Capture" : "Test Voice Channel",
-        description: speechSupported
-          ? "Toggle microphone speech recognition"
-          : "Run simulated voice command fallback",
+        label: voice.isSpeaking
+          ? "Stop Speaking"
+          : voice.isListening
+            ? "Stop Voice Capture"
+            : "Test Voice Channel",
+        description: voice.isSpeaking
+          ? "Interrupt ongoing ULTRON speech"
+          : voice.speechSupported
+            ? "Toggle microphone speech recognition"
+            : "Run simulated voice command fallback",
         onTrigger: () => {
-          if (speechSupported && !isMuted) {
-            handleToggleListening();
+          if (voice.isSpeaking) {
+            voice.stopSpeaking();
+          } else if (voice.speechSupported && !isMuted) {
+            voice.toggleListening();
           } else {
-            handleSimulateVoicePrompt("Test voice channel readiness");
+            handleSimulateVoicePrompt("Give me a concise status check");
           }
         },
       },
     ],
-    [
-      handleSendMessage,
-      handleSimulateVoicePrompt,
-      handleToggleListening,
-      isListening,
-      isMuted,
-      speechSupported,
-    ],
+    [handleSendMessage, handleSimulateVoicePrompt, isMuted, voice],
   );
 
-  // Clean up speech recognition, in-flight requests, and timers on unmount
+  // Clean up in-flight requests and timers on unmount
   useEffect(() => {
     return () => {
       abortControllerRef.current?.abort();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
       if (replyTimeoutRef.current !== null) {
         window.clearTimeout(replyTimeoutRef.current);
-      }
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
       }
     };
   }, []);
@@ -935,21 +732,25 @@ export function UltronCommandCenter() {
     ? "muted"
     : isProcessing
       ? "processing"
-      : isListening
-        ? "listening"
-        : "online";
+      : voice.isSpeaking
+        ? "speaking"
+        : voice.isListening
+          ? "listening"
+          : "online";
 
   const voiceStatus: VoiceStatus = isMuted
     ? "muted"
-    : voiceError
+    : voice.voiceError
       ? "error"
-      : !speechSupported
+      : !voice.speechSupported
         ? "unsupported"
-        : isListening
-          ? "listening"
-          : isProcessing
-            ? "processing"
-            : "idle";
+        : voice.isSpeaking
+          ? "speaking"
+          : voice.isListening
+            ? "listening"
+            : isProcessing
+              ? "processing"
+              : "idle";
 
   const { greeting, formattedDate, formattedTime } = useMemo(() => {
     if (epochSeconds === 0) {
@@ -1051,27 +852,40 @@ export function UltronCommandCenter() {
                     coreStatus={coreStatus}
                     geminiStatus={geminiStatus}
                     wakeAnimationEnabled={settings.wakeAnimationEnabled}
-                    isListening={isListening}
+                    isListening={voice.isListening}
+                    isSpeaking={voice.isSpeaking}
                     isMuted={isMuted}
                     onQuickPulseMic={() => {
-                      if (speechSupported && !isMuted) {
-                        handleToggleListening();
+                      if (voice.speechSupported && !isMuted) {
+                        voice.toggleListening();
                       } else {
                         setActiveSection("voice");
                       }
                     }}
+                    onStopSpeaking={voice.stopSpeaking}
                     onNavigateChat={() => setActiveSection("chat")}
                   />
 
                   <VoiceAssistantPanel
                     voiceStatus={voiceStatus}
-                    speechSupported={speechSupported}
+                    speechSupported={voice.speechSupported}
+                    ttsSupported={voice.ttsSupported}
                     isMuted={isMuted}
-                    interimTranscript={interimTranscript}
-                    lastTranscript={lastTranscript}
-                    voiceError={voiceError}
-                    onToggleListening={handleToggleListening}
+                    isSpeaking={voice.isSpeaking}
+                    continuousConversation={settings.continuousConversation}
+                    speechReadoutEnabled={settings.speechReadoutEnabled}
+                    interimTranscript={voice.interimTranscript}
+                    lastTranscript={voice.lastTranscript}
+                    spokenPreview={voice.spokenPreview}
+                    voiceError={voice.voiceError}
+                    onToggleListening={voice.toggleListening}
+                    onStopSpeaking={voice.stopSpeaking}
                     onToggleMute={handleToggleMute}
+                    onToggleContinuous={() =>
+                      handleUpdateSettings({
+                        continuousConversation: !settings.continuousConversation,
+                      })
+                    }
                     onSimulateVoicePrompt={handleSimulateVoicePrompt}
                   />
                 </div>
@@ -1126,22 +940,39 @@ export function UltronCommandCenter() {
                   coreStatus={coreStatus}
                   geminiStatus={geminiStatus}
                   wakeAnimationEnabled={settings.wakeAnimationEnabled}
-                  isListening={isListening}
+                  isListening={voice.isListening}
+                  isSpeaking={voice.isSpeaking}
                   isMuted={isMuted}
-                  onQuickPulseMic={handleToggleListening}
+                  onQuickPulseMic={() => {
+                    if (voice.speechSupported && !isMuted) {
+                      voice.toggleListening();
+                    }
+                  }}
+                  onStopSpeaking={voice.stopSpeaking}
                   onNavigateChat={() => setActiveSection("chat")}
                 />
               </div>
               <div className="space-y-6 lg:col-span-7">
                 <VoiceAssistantPanel
                   voiceStatus={voiceStatus}
-                  speechSupported={speechSupported}
+                  speechSupported={voice.speechSupported}
+                  ttsSupported={voice.ttsSupported}
                   isMuted={isMuted}
-                  interimTranscript={interimTranscript}
-                  lastTranscript={lastTranscript}
-                  voiceError={voiceError}
-                  onToggleListening={handleToggleListening}
+                  isSpeaking={voice.isSpeaking}
+                  continuousConversation={settings.continuousConversation}
+                  speechReadoutEnabled={settings.speechReadoutEnabled}
+                  interimTranscript={voice.interimTranscript}
+                  lastTranscript={voice.lastTranscript}
+                  spokenPreview={voice.spokenPreview}
+                  voiceError={voice.voiceError}
+                  onToggleListening={voice.toggleListening}
+                  onStopSpeaking={voice.stopSpeaking}
                   onToggleMute={handleToggleMute}
+                  onToggleContinuous={() =>
+                    handleUpdateSettings({
+                      continuousConversation: !settings.continuousConversation,
+                    })
+                  }
                   onSimulateVoicePrompt={handleSimulateVoicePrompt}
                 />
                 <RecentActivityPanel activities={activities} />
@@ -1180,8 +1011,18 @@ export function UltronCommandCenter() {
             <SettingsView
               settings={settings}
               isMuted={isMuted}
+              isSpeaking={voice.isSpeaking}
+              ttsSupported={voice.ttsSupported}
+              availableVoices={voice.availableVoices}
               onUpdateSettings={handleUpdateSettings}
               onToggleMute={handleToggleMute}
+              onTestVoice={() =>
+                voice.speakReply(
+                  "ULTRON Voice Intelligence 2.0 is online and ready to assist you.",
+                  { bypassReadoutSetting: true, fromVoiceTurn: false },
+                )
+              }
+              onStopVoicePreview={voice.stopSpeaking}
             />
           )}
         </main>
