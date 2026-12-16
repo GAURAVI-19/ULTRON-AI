@@ -7,9 +7,13 @@ import type {
   ActivityItem,
   ChatMessage,
   CoreStatus,
+  ExtractedMemorySummary,
   GeminiConnectionStatus,
   IntegrationDescriptor,
   MemoryEntry,
+  MemoryMutationInput,
+  MemoryPersistenceStatus,
+  MemoryUpdateInput,
   NavSection,
   UltronSettings,
   VoiceStatus,
@@ -17,10 +21,11 @@ import type {
 import { AiChatPanel } from "./AiChatPanel";
 import { AiCore } from "./AiCore";
 import { Header } from "./Header";
+import { MemoryPanel } from "./MemoryPanel";
 import { QuickActionsPanel, type QuickActionItem } from "./QuickActionsPanel";
 import { RecentActivityPanel } from "./RecentActivityPanel";
 import { Sidebar } from "./Sidebar";
-import { IntegrationsView, MemoryView, SettingsView } from "./SubViews";
+import { IntegrationsView, SettingsView } from "./SubViews";
 import { SystemOverviewCards } from "./SystemOverviewCards";
 import { VoiceAssistantPanel } from "./VoiceAssistantPanel";
 
@@ -144,25 +149,15 @@ const INITIAL_ACTIVITIES: ActivityItem[] = [
     id: "act-boot-1",
     category: "system",
     title: "Command Center Initialized",
-    detail: "Loaded ULTRON UI shell; /api/chat route staged (Gemini unverified until first reply).",
+    detail: "Loaded ULTRON UI shell; /api/chat and /api/memory staged.",
     timestamp: "Session Start",
   },
   {
     id: "act-boot-2",
     category: "system",
     title: "Adapter Registry Staged",
-    detail: "Prepared integration contracts for Gemini, ElevenLabs, Google Calendar, YouTube, and Persistent Memory.",
+    detail: "Persistent Memory active (local JSON dev store); Gemini unverified until first reply.",
     timestamp: "Session Start",
-  },
-];
-
-const INITIAL_MEMORY: MemoryEntry[] = [
-  {
-    id: "mem-1",
-    key: "Runtime Mode",
-    summary: "Chat wired to server-side /api/chat; session memory remains local and volatile.",
-    scope: "session-local",
-    createdAt: "Session Start",
   },
 ];
 
@@ -193,12 +188,15 @@ export function UltronCommandCenter() {
 
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
-  const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>(INITIAL_MEMORY);
+  const [memoryEntries, setMemoryEntries] = useState<MemoryEntry[]>([]);
+  const [memoryStatus, setMemoryStatus] = useState<MemoryPersistenceStatus>("loading");
+  const [memoryError, setMemoryError] = useState<string | null>(null);
   const [settings, setSettings] = useState<UltronSettings>({
     speechReadoutEnabled: false,
     wakeAnimationEnabled: true,
     compactMetrics: false,
     voiceLanguage: "en-US",
+    autoMemoryExtraction: true,
   });
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
@@ -249,6 +247,69 @@ export function UltronCommandCenter() {
     },
     [isMuted, settings.speechReadoutEnabled, settings.voiceLanguage],
   );
+
+  const loadMemories = useCallback(async () => {
+    setMemoryStatus("loading");
+    setMemoryError(null);
+    try {
+      const response = await fetch("/api/memory", {
+        method: "GET",
+        cache: "no-store",
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        entries?: MemoryEntry[];
+        error?: string;
+      } | null;
+
+      if (!response.ok || !Array.isArray(payload?.entries)) {
+        throw new Error(payload?.error || "Unable to load persistent memories.");
+      }
+
+      setMemoryEntries(payload.entries);
+      setMemoryStatus("ready");
+    } catch (error) {
+      setMemoryStatus("error");
+      setMemoryError(
+        error instanceof Error ? error.message : "Unable to load persistent memories.",
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function hydrateMemories() {
+      try {
+        const response = await fetch("/api/memory", {
+          method: "GET",
+          cache: "no-store",
+        });
+        const payload = (await response.json().catch(() => null)) as {
+          entries?: MemoryEntry[];
+          error?: string;
+        } | null;
+
+        if (cancelled) return;
+
+        if (!response.ok || !Array.isArray(payload?.entries)) {
+          throw new Error(payload?.error || "Unable to load persistent memories.");
+        }
+
+        setMemoryEntries(payload.entries);
+        setMemoryStatus("ready");
+        setMemoryError(null);
+      } catch (error) {
+        if (cancelled) return;
+        setMemoryStatus("error");
+        setMemoryError(
+          error instanceof Error ? error.message : "Unable to load persistent memories.",
+        );
+      }
+    }
+    void hydrateMemories();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleSendMessage = useCallback(
     async (rawText: string, source: "text" | "voice" | "quick-action" = "text") => {
@@ -336,10 +397,7 @@ export function UltronCommandCenter() {
           body: JSON.stringify({
             message: trimmed,
             history: historyPayload,
-            memoryContext: memoryEntries.map((entry) => ({
-              key: entry.key,
-              summary: entry.summary,
-            })),
+            autoExtract: settings.autoMemoryExtraction,
           }),
           signal: controller.signal,
         });
@@ -348,6 +406,8 @@ export function UltronCommandCenter() {
           reply?: unknown;
           model?: unknown;
           provider?: unknown;
+          usedMemoryCount?: unknown;
+          extractedMemories?: unknown;
           error?: unknown;
         } | null = null;
 
@@ -356,6 +416,8 @@ export function UltronCommandCenter() {
             reply?: unknown;
             model?: unknown;
             provider?: unknown;
+            usedMemoryCount?: unknown;
+            extractedMemories?: unknown;
             error?: unknown;
           };
         } catch {
@@ -375,6 +437,11 @@ export function UltronCommandCenter() {
           typeof payload.model === "string" && payload.model.trim()
             ? payload.model.trim()
             : "gemini";
+        const usedMemoryCount =
+          typeof payload.usedMemoryCount === "number" ? payload.usedMemoryCount : 0;
+        const extractedMemories = Array.isArray(payload.extractedMemories)
+          ? (payload.extractedMemories as ExtractedMemorySummary[])
+          : [];
 
         setGeminiStatus("connected");
 
@@ -386,6 +453,8 @@ export function UltronCommandCenter() {
           isDemoResponse: false,
           provider: "gemini",
           model: modelName,
+          usedMemoryCount,
+          extractedMemories,
           demoNote: `Live Gemini Response • ${modelName}`,
         };
 
@@ -393,8 +462,18 @@ export function UltronCommandCenter() {
         logActivity(
           "chat",
           "Gemini Response Received",
-          `Received live response from ${modelName}.`,
+          `Received live response from ${modelName}${usedMemoryCount > 0 ? ` (${usedMemoryCount} memory context item${usedMemoryCount === 1 ? "" : "s"})` : ""}.`,
         );
+
+        if (extractedMemories.length > 0) {
+          logActivity(
+            "memory",
+            "Memories Extracted",
+            `Saved ${extractedMemories.map((item) => item.title).join(", ")}.`,
+          );
+          void loadMemories();
+        }
+
         speakIfEnabled(replyText);
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") {
@@ -433,10 +512,12 @@ export function UltronCommandCenter() {
       currentTimestamp,
       geminiStatus,
       isMuted,
+      loadMemories,
       logActivity,
       memoryEntries,
       messages,
       nextId,
+      settings.autoMemoryExtraction,
       speakIfEnabled,
       speechSupported,
     ],
@@ -605,24 +686,147 @@ export function UltronCommandCenter() {
     logActivity("chat", "Chat Log Cleared", "Reset conversation history.");
   }, [currentTimestamp, logActivity, nextId]);
 
-  const handleAddMemory = useCallback(
-    (key: string, summary: string) => {
-      const entry: MemoryEntry = {
-        id: nextId("mem"),
-        key,
-        summary,
-        scope: "session-local",
-        createdAt: currentTimestamp(),
-      };
-      setMemoryEntries((prev) => [entry, ...prev]);
-      logActivity("action", "Session Memory Added", `Stored local note "${key}".`);
+  const handleCreateMemory = useCallback(
+    async (input: MemoryMutationInput): Promise<boolean> => {
+      setMemoryStatus("saving");
+      setMemoryError(null);
+      try {
+        const response = await fetch("/api/memory", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const payload = (await response.json().catch(() => null)) as {
+          entry?: MemoryEntry;
+          action?: "created" | "updated" | "unchanged";
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.entry) {
+          throw new Error(payload?.error || "Failed to save persistent memory.");
+        }
+
+        await loadMemories();
+        logActivity(
+          "memory",
+          payload.action === "updated"
+            ? "Memory Updated"
+            : payload.action === "unchanged"
+              ? "Duplicate Memory Prevented"
+              : "Memory Saved",
+          `${payload.entry.category}: "${payload.entry.title}"`,
+        );
+        return true;
+      } catch (error) {
+        setMemoryStatus("error");
+        setMemoryError(
+          error instanceof Error ? error.message : "Failed to save persistent memory.",
+        );
+        return false;
+      }
     },
-    [currentTimestamp, logActivity, nextId],
+    [loadMemories, logActivity],
   );
 
-  const handleClearMemory = useCallback(() => {
-    setMemoryEntries([]);
-    logActivity("action", "Session Memory Cleared", "Removed all volatile local memory entries.");
+  const handleUpdateMemory = useCallback(
+    async (id: string, input: MemoryUpdateInput): Promise<boolean> => {
+      setMemoryStatus("saving");
+      setMemoryError(null);
+      try {
+        const response = await fetch(`/api/memory/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const payload = (await response.json().catch(() => null)) as {
+          entry?: MemoryEntry;
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.entry) {
+          throw new Error(payload?.error || "Failed to update memory.");
+        }
+
+        setMemoryEntries((prev) =>
+          prev.map((item) => (item.id === id ? payload.entry! : item)),
+        );
+        setMemoryStatus("ready");
+        logActivity(
+          "memory",
+          "Memory Updated",
+          `Updated "${payload.entry.title}".`,
+        );
+        return true;
+      } catch (error) {
+        setMemoryStatus("error");
+        setMemoryError(error instanceof Error ? error.message : "Failed to update memory.");
+        return false;
+      }
+    },
+    [logActivity],
+  );
+
+  const handleDeleteMemory = useCallback(
+    async (id: string): Promise<void> => {
+      setMemoryStatus("saving");
+      setMemoryError(null);
+      try {
+        const targetTitle =
+          memoryEntries.find((entry) => entry.id === id)?.title ?? id;
+        const response = await fetch(`/api/memory/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        const payload = (await response.json().catch(() => null)) as {
+          deleted?: boolean;
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.deleted) {
+          throw new Error(payload?.error || "Failed to delete memory.");
+        }
+
+        setMemoryEntries((prev) => prev.filter((item) => item.id !== id));
+        setMemoryStatus("ready");
+        logActivity("memory", "Memory Deleted", `Removed "${targetTitle}".`);
+      } catch (error) {
+        setMemoryStatus("error");
+        setMemoryError(error instanceof Error ? error.message : "Failed to delete memory.");
+      }
+    },
+    [logActivity, memoryEntries],
+  );
+
+  const handleClearAllMemories = useCallback(async (): Promise<void> => {
+    setMemoryStatus("saving");
+    setMemoryError(null);
+    try {
+      const response = await fetch("/api/memory", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const payload = (await response.json().catch(() => null)) as {
+        clearedCount?: number;
+        error?: string;
+      } | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error || "Failed to clear persistent memories.");
+      }
+
+      setMemoryEntries([]);
+      setMemoryStatus("ready");
+      logActivity(
+        "memory",
+        "All Memories Cleared",
+        `Cleared ${payload?.clearedCount ?? 0} persistent memory entries.`,
+      );
+    } catch (error) {
+      setMemoryStatus("error");
+      setMemoryError(
+        error instanceof Error ? error.message : "Failed to clear persistent memories.",
+      );
+    }
   }, [logActivity]);
 
   const handleUpdateSettings = useCallback(
@@ -667,8 +871,8 @@ export function UltronCommandCenter() {
       {
         id: "qa-memory",
         label: "Summarize Memory",
-        description: "Inspect volatile session context buffer",
-        onTrigger: () => handleSendMessage("Summarize session memory", "quick-action"),
+        description: "Inspect persistent memory store status",
+        onTrigger: () => handleSendMessage("Summarize persistent memory", "quick-action"),
       },
       {
         id: "qa-voice",
@@ -799,7 +1003,7 @@ export function UltronCommandCenter() {
     [geminiStatus],
   );
 
-  const connectedServicesCount = geminiStatus === "connected" ? 1 : 0;
+  const connectedServicesCount = 1 + (geminiStatus === "connected" ? 1 : 0);
   const totalServicesCount = liveIntegrations.length;
 
   return (
@@ -834,6 +1038,7 @@ export function UltronCommandCenter() {
                 voiceStatus={voiceStatus}
                 isMuted={isMuted}
                 memoryCount={memoryEntries.length}
+                memoryStatus={memoryStatus}
                 connectedServicesCount={connectedServicesCount}
                 totalServicesCount={totalServicesCount}
                 compactMetrics={settings.compactMetrics}
@@ -880,6 +1085,7 @@ export function UltronCommandCenter() {
                     onDismissError={() => setChatError(null)}
                     onSendMessage={handleSendMessage}
                     onClearChat={handleClearChat}
+                    onOpenMemory={() => setActiveSection("memory")}
                   />
 
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:gap-6">
@@ -902,6 +1108,7 @@ export function UltronCommandCenter() {
                   onDismissError={() => setChatError(null)}
                   onSendMessage={handleSendMessage}
                   onClearChat={handleClearChat}
+                  onOpenMemory={() => setActiveSection("memory")}
                   expanded
                 />
               </div>
@@ -943,10 +1150,22 @@ export function UltronCommandCenter() {
           )}
 
           {activeSection === "memory" && (
-            <MemoryView
+            <MemoryPanel
               entries={memoryEntries}
-              onAddEntry={handleAddMemory}
-              onClearEntries={handleClearMemory}
+              status={memoryStatus}
+              error={memoryError}
+              autoExtractionEnabled={settings.autoMemoryExtraction}
+              onToggleAutoExtraction={() =>
+                handleUpdateSettings({
+                  autoMemoryExtraction: !settings.autoMemoryExtraction,
+                })
+              }
+              onDismissError={() => setMemoryError(null)}
+              onRefresh={() => void loadMemories()}
+              onCreateMemory={handleCreateMemory}
+              onUpdateMemory={handleUpdateMemory}
+              onDeleteMemory={handleDeleteMemory}
+              onClearAllMemories={handleClearAllMemories}
             />
           )}
 

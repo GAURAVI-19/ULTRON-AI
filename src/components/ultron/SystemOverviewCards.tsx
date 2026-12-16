@@ -1,6 +1,10 @@
 "use client";
 
-import type { GeminiConnectionStatus, VoiceStatus } from "@/lib/ultron/types";
+import type {
+  GeminiConnectionStatus,
+  MemoryPersistenceStatus,
+  VoiceStatus,
+} from "@/lib/ultron/types";
 import { IconIntegrations, IconMemory, IconMic, UltronMark } from "./icons";
 
 interface SystemOverviewCardsProps {
@@ -8,6 +12,7 @@ interface SystemOverviewCardsProps {
   voiceStatus: VoiceStatus;
   isMuted: boolean;
   memoryCount: number;
+  memoryStatus: MemoryPersistenceStatus;
   connectedServicesCount: number;
   totalServicesCount: number;
   compactMetrics: boolean;
@@ -45,6 +50,7 @@ export function SystemOverviewCards({
   voiceStatus,
   isMuted,
   memoryCount,
+  memoryStatus,
   connectedServicesCount,
   totalServicesCount,
   compactMetrics,
@@ -130,8 +136,22 @@ export function SystemOverviewCards({
           <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-400/20 bg-[#111A2E]/90 text-violet-300">
             <IconMemory className="h-4 w-4" />
           </div>
-          <span className="rounded-full border border-slate-400/20 bg-[#111A2E]/90 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-[#94A3B8]">
-            Session Only
+          <span
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider ${
+              memoryStatus === "error"
+                ? "border-amber-400/35 bg-amber-400/10 text-amber-200"
+                : memoryStatus === "loading" || memoryStatus === "saving"
+                  ? "border-violet-400/30 bg-violet-500/15 text-violet-200"
+                  : "border-cyan-400/30 bg-cyan-400/10 text-cyan-200"
+            }`}
+          >
+            {memoryStatus === "error"
+              ? "Error"
+              : memoryStatus === "loading"
+                ? "Loading"
+                : memoryStatus === "saving"
+                  ? "Saving"
+                  : "Persistent"}
           </span>
         </div>
         <h3 className="mt-3 text-xs font-medium uppercase tracking-wider text-[#94A3B8]">
@@ -142,7 +162,9 @@ export function SystemOverviewCards({
         </p>
         {!compactMetrics && (
           <p className="mt-1 text-xs leading-relaxed text-[#94A3B8]">
-            Volatile browser store • Persistent DB unlinked
+            {memoryStatus === "error"
+              ? "Persistent store check failed"
+              : "Server-side JSON store (local dev)"}
           </p>
         )}
       </article>

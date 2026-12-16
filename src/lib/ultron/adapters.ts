@@ -59,12 +59,12 @@ export const INTEGRATION_REGISTRY: IntegrationDescriptor[] = [
     id: "persistent-memory",
     name: "Persistent Memory Store",
     category: "Storage",
-    status: "not_connected",
-    statusLabel: "Session Only",
+    status: "connected",
+    statusLabel: "Local File Store",
     description:
-      "Long-term vector and structured memory store slot. Currently scoped to volatile browser session state.",
-    adapterContract: "MemoryStoreAdapter",
-    requiredCapabilities: ["Encrypted persistence", "Semantic recall"],
+      "Server-side MemoryRepository persisted to local JSON (.ultron-data/memories.json) for local Node.js dev; upgradeable to PostgreSQL/Supabase/Neon.",
+    adapterContract: "MemoryRepository",
+    requiredCapabilities: ["Atomic file persistence", "Relevance retrieval", "DB-ready interface"],
   },
 ];
 
@@ -87,7 +87,7 @@ export const UNCONNECTED_VOICE_ADAPTER: VoiceProviderAdapter = {
 export const SESSION_MEMORY_ADAPTER: MemoryStoreAdapter = {
   id: "memory-session-only",
   isPersistent: false,
-  listEntries() {
+  async listEntries() {
     return [];
   },
 };

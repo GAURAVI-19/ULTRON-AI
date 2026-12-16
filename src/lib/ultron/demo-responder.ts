@@ -29,7 +29,7 @@ export function buildDemoResponse(
 ): DemoReplyResult {
   const input = rawInput.trim();
   const lower = input.toLowerCase();
-  const connectedCount = context.geminiStatus === "connected" ? 1 : 0;
+  const connectedCount = 1 + (context.geminiStatus === "connected" ? 1 : 0);
   const totalSlots = context.integrations.length;
   const geminiSummary =
     context.geminiStatus === "connected"
@@ -45,10 +45,10 @@ export function buildDemoResponse(
         "• Core Interface: Online (local browser UI state)",
         `• AI Route: ${geminiSummary}`,
         `• Audio Channel: ${context.isMuted ? "Muted" : "Active"} (${context.speechSupported ? "Browser SpeechRecognition available" : "SpeechRecognition unsupported in this browser"})`,
-        `• Session Memory: ${context.memoryCount} local note(s) held in memory (non-persistent)`,
-        `• External Services: ${connectedCount}/${totalSlots} connected (ElevenLabs, Google Calendar, YouTube, and Persistent Memory remain unconnected).`,
+        `• Persistent Memory: ${context.memoryCount} saved item(s) via server MemoryRepository (local JSON dev store)`,
+        `• External Services: ${connectedCount}/${totalSlots} active (ElevenLabs, Google Calendar, and YouTube remain unconnected).`,
       ].join("\n"),
-      demoNote: "Local Diagnostic Summary • Browser state check",
+      demoNote: "Local Diagnostic Summary • Browser & server memory check",
     };
   }
 
@@ -65,7 +65,7 @@ export function buildDemoResponse(
   ) {
     return {
       content:
-        `External services status (${connectedCount}/${totalSlots} connected): ${geminiSummary}. ElevenLabs, Google Calendar, YouTube, and Persistent Memory are currently NOT connected.`,
+        `Services status (${connectedCount}/${totalSlots} active): Persistent Memory is active (local Node.js JSON file store). ${geminiSummary}. ElevenLabs, Google Calendar, and YouTube are currently NOT connected.`,
       demoNote: "Local Diagnostic Summary • Integration registry check",
     };
   }
@@ -73,11 +73,11 @@ export function buildDemoResponse(
   if (lower.includes("memory") || lower.includes("remember") || lower.includes("summarize")) {
     const recentNote =
       context.memoryEntries.length > 0
-        ? `Latest local note (${context.memoryEntries[0].key}): "${context.memoryEntries[0].summary}".`
-        : "No custom session notes are stored yet.";
+        ? `Latest saved memory (${context.memoryEntries[0].category} — ${context.memoryEntries[0].title}): "${context.memoryEntries[0].content}".`
+        : "No persistent memories are stored yet.";
     return {
-      content: `Session memory currently holds ${context.memoryCount} volatile item(s). ${recentNote} Persistent database storage is not connected yet, so entries reset when you reload.`,
-      demoNote: "Local Demo Response • Session-only memory inspection",
+      content: `Persistent memory currently holds ${context.memoryCount} item(s) in the local server store (.ultron-data/memories.json). ${recentNote}`,
+      demoNote: "Local Diagnostic Summary • Persistent memory inspection",
     };
   }
 
@@ -93,14 +93,7 @@ export function buildDemoResponse(
   const trimmedPreview = input.length > 90 ? `${input.slice(0, 87)}...` : input;
 
   return {
-    content: `Command acknowledged locally: "${trimmedPreview}".\n\nThis is a simulated demo reply from the ULTRON UI shell. No external AI model (such as Gemini) is connected yet, so live reasoning and external actions are disabled until an AI provider is wired in.`,
-    demoNote: "Local Demo Response • Simulated reply (no real AI model connected)",
-    suggestedMemory:
-      input.length >= 12
-        ? {
-            key: "Last Prompt",
-            summary: trimmedPreview,
-          }
-        : undefined,
+    content: `Command acknowledged locally: "${trimmedPreview}".\n\nThis is a local diagnostic reply from the ULTRON UI shell. Send a normal chat message to query Gemini via /api/chat.`,
+    demoNote: "Local Diagnostic Summary",
   };
 }

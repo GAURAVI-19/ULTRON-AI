@@ -34,7 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", label: "Dashboard", hint: "Command Overview", icon: IconDashboard },
   { id: "chat", label: "AI Chat", hint: "Gemini /api/chat", icon: IconChat },
   { id: "voice", label: "Voice Assistant", hint: "Browser Audio", icon: IconMic },
-  { id: "memory", label: "Memory", hint: "Session Context", icon: IconMemory },
+  { id: "memory", label: "Memory", hint: "Persistent Store", icon: IconMemory },
   { id: "integrations", label: "Integrations", hint: "Adapter Slots", icon: IconIntegrations },
   { id: "settings", label: "Settings", hint: "Preferences", icon: IconSettings },
 ];
@@ -161,8 +161,8 @@ export function Sidebar({
         </p>
         <p className="mt-1 text-[11px] leading-relaxed text-[#94A3B8]">
           {geminiStatus === "connected"
-            ? "Gemini verified; ElevenLabs, Calendar & YouTube pending."
-            : "Staged for Gemini, ElevenLabs, Calendar & YouTube."}
+            ? "Memory & Gemini active; ElevenLabs, Calendar & YouTube pending."
+            : "Memory active; staged for Gemini, ElevenLabs, Calendar & YouTube."}
         </p>
       </div>
     </div>

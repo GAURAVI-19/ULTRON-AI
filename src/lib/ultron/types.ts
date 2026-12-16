@@ -16,14 +16,14 @@ export type VoiceStatus =
   | "unsupported"
   | "error";
 
+export type GeminiConnectionStatus = "unverified" | "connected" | "error";
+
 export type IntegrationId =
   | "gemini"
   | "elevenlabs"
   | "google-calendar"
   | "youtube"
   | "persistent-memory";
-
-export type GeminiConnectionStatus = "unverified" | "connected" | "error";
 
 export type IntegrationConnectionState =
   | "not_connected"
@@ -42,6 +42,67 @@ export interface IntegrationDescriptor {
   requiredCapabilities: string[];
 }
 
+export const MEMORY_CATEGORIES = [
+  "Personal Preferences",
+  "Projects",
+  "Career & Goals",
+  "Technical Preferences",
+  "Important Facts",
+  "Custom Memories",
+] as const;
+
+export type MemoryCategory = (typeof MEMORY_CATEGORIES)[number];
+
+export type MemorySource = "manual" | "extracted";
+
+export type MemoryPersistenceStatus = "loading" | "ready" | "saving" | "error";
+
+export interface MemoryEntry {
+  id: string;
+  title: string;
+  content: string;
+  category: MemoryCategory;
+  keywords: string[];
+  source: MemorySource;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string;
+}
+
+export interface MemoryMutationInput {
+  title: string;
+  content: string;
+  category: MemoryCategory;
+  keywords?: string[];
+  source?: MemorySource;
+}
+
+export interface MemoryUpdateInput {
+  title?: string;
+  content?: string;
+  category?: MemoryCategory;
+  keywords?: string[];
+}
+
+export interface MemoryListQuery {
+  search?: string;
+  category?: MemoryCategory | "All";
+}
+
+export interface MemoryStats {
+  total: number;
+  byCategory: Record<MemoryCategory, number>;
+  storageBackend: "local-json-file";
+  productionSafeForServerless: false;
+}
+
+export interface ExtractedMemorySummary {
+  id: string;
+  title: string;
+  category: MemoryCategory;
+  action: "created" | "updated";
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant" | "system";
@@ -53,22 +114,16 @@ export interface ChatMessage {
   isError?: boolean;
   source?: "text" | "voice" | "quick-action";
   demoNote?: string;
+  usedMemoryCount?: number;
+  extractedMemories?: ExtractedMemorySummary[];
 }
 
 export interface ActivityItem {
   id: string;
-  category: "system" | "chat" | "voice" | "action" | "settings";
+  category: "system" | "chat" | "voice" | "action" | "settings" | "memory";
   title: string;
   detail: string;
   timestamp: string;
-}
-
-export interface MemoryEntry {
-  id: string;
-  key: string;
-  summary: string;
-  scope: "session-local";
-  createdAt: string;
 }
 
 export interface UltronSettings {
@@ -76,6 +131,7 @@ export interface UltronSettings {
   wakeAnimationEnabled: boolean;
   compactMetrics: boolean;
   voiceLanguage: string;
+  autoMemoryExtraction: boolean;
 }
 
 /**
@@ -86,7 +142,7 @@ export interface UltronSettings {
 export interface AiProviderRequest {
   prompt: string;
   history: Pick<ChatMessage, "role" | "content">[];
-  memoryContext?: MemoryEntry[];
+  memoryContext?: Pick<MemoryEntry, "title" | "content" | "category">[];
 }
 
 export interface AiProviderResponse {
@@ -110,5 +166,5 @@ export interface VoiceProviderAdapter {
 export interface MemoryStoreAdapter {
   readonly id: string;
   readonly isPersistent: boolean;
-  listEntries(): MemoryEntry[];
+  listEntries(): Promise<MemoryEntry[]>;
 }

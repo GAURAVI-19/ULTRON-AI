@@ -13,6 +13,7 @@ const CATEGORY_STYLES: Record<ActivityItem["category"], string> = {
   voice: "border-cyan-300/35 bg-gradient-to-r from-violet-500/20 to-cyan-400/20 text-cyan-100",
   action: "border-slate-400/25 bg-[#111A2E] text-[#F1F5F9]",
   settings: "border-amber-400/30 bg-amber-400/10 text-amber-200",
+  memory: "border-indigo-400/30 bg-indigo-500/15 text-indigo-200",
 };
 
 export function RecentActivityPanel({ activities }: RecentActivityPanelProps) {

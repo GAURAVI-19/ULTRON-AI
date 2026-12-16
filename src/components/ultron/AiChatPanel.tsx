@@ -12,6 +12,7 @@ interface AiChatPanelProps {
   onDismissError: () => void;
   onSendMessage: (text: string, source?: "text" | "voice" | "quick-action") => void;
   onClearChat: () => void;
+  onOpenMemory?: () => void;
   expanded?: boolean;
 }
 
@@ -29,6 +30,7 @@ export function AiChatPanel({
   onDismissError,
   onSendMessage,
   onClearChat,
+  onOpenMemory,
   expanded = false,
 }: AiChatPanelProps) {
   const [draft, setDraft] = useState("");
@@ -192,7 +194,29 @@ export function AiChatPanel({
                 {message.demoNote && (
                   <p className="mt-2.5 border-t border-slate-400/10 pt-1.5 font-mono text-[10px] text-[#94A3B8]">
                     {message.demoNote}
+                    {typeof message.usedMemoryCount === "number" && message.usedMemoryCount > 0
+                      ? ` • ${message.usedMemoryCount} memory ${message.usedMemoryCount === 1 ? "item" : "items"} referenced`
+                      : ""}
                   </p>
+                )}
+
+                {message.extractedMemories && message.extractedMemories.length > 0 && (
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-400/25 bg-indigo-500/10 px-2.5 py-1.5 text-[10px] text-indigo-100">
+                    <span>
+                      Saved {message.extractedMemories.length}{" "}
+                      {message.extractedMemories.length === 1 ? "memory" : "memories"}:{" "}
+                      {message.extractedMemories.map((item) => item.title).join(", ")}
+                    </span>
+                    {onOpenMemory && (
+                      <button
+                        type="button"
+                        onClick={onOpenMemory}
+                        className="font-mono uppercase tracking-wider text-cyan-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+                      >
+                        Manage
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
